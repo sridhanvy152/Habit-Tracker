@@ -332,9 +332,11 @@ function HabitTrackerApp() {
     board?.ownerName ||
     myDisplayName;
   const cardOwnerAvatar =
-    (board && user && board.ownerId === user.uid ? userProfile?.photo : undefined) ||
-    board?.ownerAvatar ||
-    (board?.ownerId === user?.uid ? user?.photoURL || '' : '');
+    board && user && board.ownerId === user.uid
+      ? userProfile
+        ? userProfile.photo || ''
+        : board?.ownerAvatar || ''
+      : board?.ownerAvatar || '';
   const displayBoardTitle =
     board?.title && board.title !== 'Our Habit Card'
       ? board.title
@@ -855,7 +857,7 @@ function HabitTrackerApp() {
             >
               <AvatarBadge
                 name={myDisplayName}
-                src={userProfile?.photo || user.photoURL || ''}
+                src={userProfile?.photo || ''}
                 size="xs"
               />
               Profile
@@ -1043,7 +1045,7 @@ function HabitTrackerApp() {
               name: myDisplayName === 'Member' ? '' : myDisplayName,
               dob: '',
               gender: '',
-              photo: user.photoURL || '',
+              photo: '',
             }
           }
           isBoardOwner={myRole === 'owner'}
