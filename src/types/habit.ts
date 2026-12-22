@@ -23,7 +23,18 @@ export const SCHEMA_LIMITS = {
   HABIT_TITLE_MAX: 60,
   HABIT_RULE_MAX: 80,
   EXTRA_LABEL_MAX: 50,
+  PHOTO_MAX: 32000,
 } as const;
+
+export type GenderOption = 'male' | 'female' | 'non-binary' | 'prefer-not-to-say' | '';
+
+export interface UserProfile {
+  name: string;
+  dob: string; // YYYY-MM-DD or ''
+  gender: GenderOption;
+  photo: string; // compressed data URL or https URL or ''
+  updatedAt?: Timestamp | null;
+}
 
 export interface ProgressionRule {
   /** Base template with `{n}` placeholder, e.g. "8 AM MCQs ({n})" */
@@ -88,6 +99,7 @@ export interface Board {
   title: string;
   ownerId: string;
   ownerName: string;
+  ownerAvatar?: string;
   defaultStartDate: string;
   penaltyLabel: string;
   autoProgress: boolean;

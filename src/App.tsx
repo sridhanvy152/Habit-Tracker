@@ -3,6 +3,7 @@ import {
   sendEmailVerification,
   signInWithPopup,
   signOut,
+  updateProfile,
   User,
 } from 'firebase/auth';
 import {
@@ -22,10 +23,13 @@ import {
   Share2,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AddHabitModal } from './components/AddHabitModal';
+import { AvatarBadge } from './components/AvatarBadge';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HabitCardView } from './components/HabitCardView';
 import { LandingPreview } from './components/LandingPreview';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { ProfileModal } from './components/ProfileModal';
 import { ProgressOverview } from './components/ProgressOverview';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ShareModal } from './components/ShareModal';
@@ -45,8 +49,11 @@ import {
   createInitialBoard,
   deleteWeekCard,
   fetchUserBoardRefs,
+  fetchUserProfile,
+  formatProfileBoardTitle,
   joinBoardWithCode,
   savePartnerNote,
+  saveUserProfile,
   toggleExtraCheck,
   toggleHabitCheck,
   updateWeekCardStructure,
@@ -56,8 +63,10 @@ import {
   Board,
   BoardMember,
   BoardRole,
+  GenderOption,
   HabitItem,
   UserBoardRef,
+  UserProfile,
   WeekCard,
   WeekendExtra,
 } from './types/habit';
@@ -101,6 +110,9 @@ function HabitTrackerApp() {
   const [focusedWeekId, setFocusedWeekId] = useState<string | null>(null);
 
   const [editingWeek, setEditingWeek] = useState<WeekCard | null>(null);
+  const [addHabitOpen, setAddHabitOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [addingWeek, setAddingWeek] = useState(false);
   const [joiningInvite, setJoiningInvite] = useState(false);
@@ -108,7 +120,7 @@ function HabitTrackerApp() {
   const [toast, setToast] = useState<string | null>(null);
 
   // New-board setup state
-  const [newBoardTitle, setNewBoardTitle] = useState('Our Habit Card');
+  const [newBoardTitle, setNewBoardTitle] = useState('');
   const [newBoardStart, setNewBoardStart] = useState(getMondayOfWeek());
   const [newBoardAutoProgress, setNewBoardAutoProgress] = useState(true);
   const [creatingBoard, setCreatingBoard] = useState(false);
@@ -184,9 +196,15 @@ function HabitTrackerApp() {
           }
         }
 
-        const refs = await fetchUserBoardRefs(user.uid);
+        const [refs, prof] = await Promise.all([
+          fetchUserBoardRefs(user.uid),
+          fetchUserProfile(user.uid),
+        ]);
         if (cancelled) return;
         setBoardRefs(refs);
+        setUserProfile(prof);
+        const fallbackName = prof?.name || user.displayName || user.email?.split('@')[0] || '';
+        setNewBoardTitle((prev) => prev || formatProfileBoardTitle(fallbackName));
 
         setActiveBoardId((current) => {
           if (current && refs.some((r) => r.boardId === current)) return current;
@@ -304,7 +322,53 @@ function HabitTrackerApp() {
   }, [members, user, board]);
 
   const canEdit = myRole === 'owner' || myRole === 'partner';
-  const actorName = user?.displayName || user?.email?.split('@')[0] || 'Member';
+  const myDisplayName =
+    userProfile?.name || user?.displayName || user?.email?.split('@')[0] || 'Member';
+  const actorName = myDisplayName;
+
+  // Owner photo & piped "{Name} Habit Card" display title
+  const cardOwnerName =
+    (board && user && board.ownerId === user.uid ? userProfile?.name : undefined) ||
+    board?.ownerName ||
+    myDisplayName;
+  const cardOwnerAvatar =
+    (board && user && board.ownerId === user.uid ? userProfile?.photo : undefined) ||
+    board?.ownerAvatar ||
+    (board?.ownerId === user?.uid ? user?.photoURL || '' : '');
+  const displayBoardTitle =
+    board?.title && board.title !== 'Our Habit Card'
+      ? board.title
+      : formatProfileBoardTitle(cardOwnerName);
+
+  const handleSaveProfile = async (next: {
+    name: string;
+    dob: string;
+    gender: GenderOption;
+    photo: string;
+  }) => {
+    if (!user) return;
+    const ownedIds = boardRefs
+      .filter((r) => r.role === 'owner' || r.ownerId === user.uid)
+      .map((r) => r.boardId);
+    if (board && board.ownerId === user.uid && !ownedIds.includes(board.boardId)) {
+      ownedIds.push(board.boardId);
+    }
+    const saved = await saveUserProfile(user.uid, next, ownedIds);
+    setUserProfile(saved);
+    setNewBoardTitle(formatProfileBoardTitle(saved.name));
+    try {
+      await updateProfile(user, { displayName: saved.name });
+    } catch {
+      // non-fatal
+    }
+    if (ownedIds.length > 0) {
+      const updatedTitle = formatProfileBoardTitle(saved.name);
+      setBoardRefs((prev) =>
+        prev.map((r) => (ownedIds.includes(r.boardId) ? { ...r, title: updatedTitle } : r))
+      );
+    }
+    showToast('Profile saved.');
+  };
 
   const handleSignIn = async () => {
     setSigningIn(true);
@@ -321,6 +385,7 @@ function HabitTrackerApp() {
   const handleSignOut = async () => {
     await signOut(auth);
     setActiveBoardId(null);
+    setUserProfile(null);
   };
 
   const handleCreateBoard = async (e: React.FormEvent) => {
@@ -331,15 +396,17 @@ function HabitTrackerApp() {
     try {
       const { boardId } = await createInitialBoard(
         user,
-        newBoardTitle,
+        newBoardTitle || formatProfileBoardTitle(myDisplayName),
         newBoardStart,
-        newBoardAutoProgress
+        newBoardAutoProgress,
+        undefined,
+        userProfile?.photo || ''
       );
       const refs = await fetchUserBoardRefs(user.uid);
       setBoardRefs(refs);
       setActiveBoardId(boardId);
       setSpreadStartIdx(0);
-      showToast('Created your shared Habit Card with Weeks 1 & 2.');
+      showToast('Created your Habit Card with Weeks 1 & 2.');
     } catch (err) {
       setBannerError(getFriendlyErrorMessage(err));
     } finally {
@@ -448,6 +515,34 @@ function HabitTrackerApp() {
       setBannerError(getFriendlyErrorMessage(err));
       throw err;
     }
+  };
+
+  const handleAddHabitAcrossWeeks = async (
+    targetWeeks: WeekCard[],
+    newHabit: { title: string; rule: string; goal: number; stepPerWeek?: number }
+  ) => {
+    if (!board || !canEdit || targetWeeks.length === 0) return;
+    const step = Number(newHabit.stepPerWeek) || 0;
+    const baseMatch = newHabit.title.match(/(\d+(?:\.\d+)?)/);
+    for (let i = 0; i < targetWeeks.length; i++) {
+      const w = targetWeeks[i];
+      let weekTitle = newHabit.title;
+      if (step > 0 && baseMatch && i > 0) {
+        const nextVal = Math.round((Number(baseMatch[1]) + step * i) * 10) / 10;
+        weekTitle = newHabit.title.replace(baseMatch[1], String(nextVal));
+      }
+      await addHabitToWeekCard(
+        board.boardId,
+        w,
+        { ...newHabit, title: weekTitle },
+        actorName
+      );
+    }
+    showToast(
+      targetWeeks.length === 1
+        ? `Added "${newHabit.title}" to ${targetWeeks[0].title}.`
+        : `Added "${newHabit.title}" to ${targetWeeks.length} weeks.`
+    );
   };
 
   const handleRefreshVerification = async () => {
@@ -709,47 +804,62 @@ function HabitTrackerApp() {
       <main id="top" className="max-w-[1400px] w-full mx-auto px-4 sm:px-8 py-5 sm:py-7 flex-1">
         {/* Workspace Toolbar below header */}
         <div className="no-print flex flex-wrap items-center justify-between gap-x-6 gap-y-3 mb-6">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-              {boardRefs.length > 1 ? (
-                <select
-                  value={activeBoardId}
-                  onChange={(e) => setActiveBoardId(e.target.value)}
-                  aria-label="Switch board"
-                  className="font-display text-2xl font-bold text-[var(--color-ink)] bg-transparent border-b border-[var(--color-paper-border)] pr-2 focus-visible:outline-2 focus-visible:outline-[var(--color-olive)]"
+          <div className="flex items-center gap-3.5 min-w-0">
+            <AvatarBadge name={cardOwnerName} src={cardOwnerAvatar} size="md" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                {boardRefs.length > 1 ? (
+                  <select
+                    value={activeBoardId}
+                    onChange={(e) => setActiveBoardId(e.target.value)}
+                    aria-label="Switch board"
+                    className="font-display text-2xl font-bold text-[var(--color-ink)] bg-transparent border-b border-[var(--color-paper-border)] pr-2 focus-visible:outline-2 focus-visible:outline-[var(--color-olive)]"
+                  >
+                    {boardRefs.map((ref) => (
+                      <option key={ref.boardId} value={ref.boardId}>
+                        {ref.title}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--color-ink)] truncate">
+                    {displayBoardTitle}
+                  </h1>
+                )}
+              </div>
+              <p className="text-xs text-[var(--color-ink-muted)] mt-0.5">
+                {weeks.length} {weeks.length === 1 ? 'week' : 'weeks'}
+                <span aria-hidden="true"> · </span>
+                {members.length} {members.length === 1 ? 'member' : 'members'}
+                <span aria-hidden="true"> · </span>
+                {board?.autoProgress ? 'Progressive counts on' : 'Steady targets'}
+                <span aria-hidden="true"> · </span>
+                <span className="capitalize">{myRole}</span>
+                <span aria-hidden="true"> · </span>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="hover:text-[var(--color-ink)] underline underline-offset-2"
                 >
-                  {boardRefs.map((ref) => (
-                    <option key={ref.boardId} value={ref.boardId}>
-                      {ref.title}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--color-ink)] truncate">
-                  {board?.title || 'Habit Card'}
-                </h1>
-              )}
+                  Sign out
+                </button>
+              </p>
             </div>
-            <p className="text-xs text-[var(--color-ink-muted)] mt-0.5">
-              {weeks.length} {weeks.length === 1 ? 'week' : 'weeks'}
-              <span aria-hidden="true"> · </span>
-              {members.length} {members.length === 1 ? 'member' : 'members'}
-              <span aria-hidden="true"> · </span>
-              {board?.autoProgress ? 'Progressive counts on' : 'Steady targets'}
-              <span aria-hidden="true"> · </span>
-              <span className="capitalize">{myRole}</span>
-              <span aria-hidden="true"> · </span>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="hover:text-[var(--color-ink)] underline underline-offset-2"
-              >
-                Sign out
-              </button>
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setProfileOpen(true)}
+              className="inline-flex items-center gap-2 pl-1.5 pr-3 py-1 text-xs font-medium bg-[var(--color-paper)] border border-[var(--color-paper-border)] text-[var(--color-ink)] rounded-md hover:border-[var(--color-olive)] transition-colors whitespace-nowrap shrink-0"
+            >
+              <AvatarBadge
+                name={myDisplayName}
+                src={userProfile?.photo || user.photoURL || ''}
+                size="xs"
+              />
+              Profile
+            </button>
             <PWAInstallButton />
             {view === 'spread' && weeks.length > 2 && (
               <div className="inline-flex items-center border border-[var(--color-paper-border)] bg-[var(--color-paper)] rounded-md overflow-hidden">
@@ -778,15 +888,25 @@ function HabitTrackerApp() {
             )}
 
             {canEdit && weeks.length > 0 && (
-              <button
-                type="button"
-                onClick={handleAddNextWeek}
-                disabled={addingWeek}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[var(--color-paper)] border border-[var(--color-paper-border)] text-[var(--color-ink)] rounded-md hover:border-[var(--color-olive)] transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
-              >
-                <Plus className="w-3.5 h-3.5 text-[var(--color-olive)]" />
-                {addingWeek ? 'Adding…' : `Add Week ${weeks[weeks.length - 1].weekNumber + 1}`}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setAddHabitOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[var(--color-olive)] text-[#faf9f5] rounded-md hover:bg-[var(--color-olive-dark)] transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add habit
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddNextWeek}
+                  disabled={addingWeek}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[var(--color-paper)] border border-[var(--color-paper-border)] text-[var(--color-ink)] rounded-md hover:border-[var(--color-olive)] transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[var(--color-olive)]" />
+                  {addingWeek ? 'Adding…' : `Add Week ${weeks[weeks.length - 1].weekNumber + 1}`}
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -829,6 +949,8 @@ function HabitTrackerApp() {
                   key={week.id}
                   week={week}
                   previousWeek={prevWeek}
+                  ownerName={cardOwnerName}
+                  ownerAvatar={cardOwnerAvatar}
                   canEdit={canEdit}
                   canDelete={myRole === 'owner' && weeks.length > 1}
                   canLeaveNote
@@ -868,6 +990,8 @@ function HabitTrackerApp() {
               <HabitCardView
                 week={focusedWeek}
                 previousWeek={focusedPrevWeek}
+                ownerName={cardOwnerName}
+                ownerAvatar={cardOwnerAvatar}
                 canEdit={canEdit}
                 canDelete={myRole === 'owner' && weeks.length > 1}
                 canLeaveNote
@@ -911,6 +1035,31 @@ function HabitTrackerApp() {
             : 'Ready to check off today'}
         </span>
       </footer>
+
+      {profileOpen && (
+        <ProfileModal
+          initialProfile={
+            userProfile || {
+              name: myDisplayName === 'Member' ? '' : myDisplayName,
+              dob: '',
+              gender: '',
+              photo: user.photoURL || '',
+            }
+          }
+          isBoardOwner={myRole === 'owner'}
+          onClose={() => setProfileOpen(false)}
+          onSave={handleSaveProfile}
+        />
+      )}
+
+      {addHabitOpen && weeks.length > 0 && (
+        <AddHabitModal
+          weeks={weeks}
+          defaultWeekId={focusedWeek?.id || weeks[0].id}
+          onClose={() => setAddHabitOpen(false)}
+          onSubmit={handleAddHabitAcrossWeeks}
+        />
+      )}
 
       {editingWeek && (
         <WeekEditorModal

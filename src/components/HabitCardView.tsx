@@ -7,6 +7,7 @@ import {
 } from '../data/habitTemplates';
 import { SCHEMA_LIMITS, WeekCard } from '../types/habit';
 import { formatWeekRange, getTodayIso, getWeekDates } from '../utils/dates';
+import { AvatarBadge } from './AvatarBadge';
 
 interface HabitCardViewProps {
   week: WeekCard;
@@ -21,6 +22,8 @@ interface HabitCardViewProps {
   onDeleteWeek?: () => void;
   onSaveNote?: (note: string) => Promise<void>;
   onQuickAddHabit?: (habit: { title: string; rule: string; goal: number; stepPerWeek?: number }) => Promise<void>;
+  ownerName?: string;
+  ownerAvatar?: string;
 }
 
 export const HabitCardView: React.FC<HabitCardViewProps> = ({
@@ -36,6 +39,8 @@ export const HabitCardView: React.FC<HabitCardViewProps> = ({
   onDeleteWeek,
   onSaveNote,
   onQuickAddHabit,
+  ownerName,
+  ownerAvatar,
 }) => {
   const days = getWeekDates(week.startDate);
   const todayIso = getTodayIso();
@@ -117,7 +122,10 @@ export const HabitCardView: React.FC<HabitCardViewProps> = ({
       {/* Top Card Header — faithful to printed Habit Card */}
       <div className="px-4 sm:px-5 pt-4 pb-3 flex flex-col gap-1.5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <div className="flex items-baseline gap-2 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {!readOnlyPreview && (ownerAvatar || ownerName) && (
+              <AvatarBadge name={ownerName} src={ownerAvatar} size="xs" />
+            )}
             <h2 className="font-display text-xl sm:text-[22px] font-bold tracking-tight text-[var(--color-ink)] leading-tight whitespace-nowrap">
               {week.title} <span aria-hidden="true" className="text-[var(--color-ink-muted)] font-normal">·</span> HABIT CARD
             </h2>

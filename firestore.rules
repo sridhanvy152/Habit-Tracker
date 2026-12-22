@@ -81,6 +81,7 @@ service cloud.firestore {
           'title',
           'ownerId',
           'ownerName',
+          'ownerAvatar',
           'defaultStartDate',
           'penaltyLabel',
           'autoProgress',
@@ -92,10 +93,21 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
         && isValidId(data.ownerId)
         && data.ownerName is string && data.ownerName.size() <= 60
+        && (!('ownerAvatar' in data) || (data.ownerAvatar is string && data.ownerAvatar.size() <= 32000))
         && isValidDateString(data.defaultStartDate)
         && data.penaltyLabel is string && data.penaltyLabel.size() <= 60
         && data.autoProgress is bool
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['name', 'dob', 'gender', 'photo', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'dob', 'gender', 'photo', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.dob is string && (data.dob.size() == 0 || isValidDateString(data.dob))
+        && data.gender is string && data.gender in ['male', 'female', 'non-binary', 'prefer-not-to-say', '']
+        && data.photo is string && data.photo.size() <= 32000
         && data.updatedAt is timestamp;
     }
 
@@ -204,6 +216,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'title',
+          'ownerName',
+          'ownerAvatar',
           'defaultStartDate',
           'penaltyLabel',
           'autoProgress',
@@ -367,6 +381,35 @@ service cloud.firestore {
       allow delete: if isVerified()
         && isValidId(userId)
         && isValidId(boardId)
+        && userId == request.auth.uid;
+    }
+
+    // --- /users/{userId}/private/{docId} (strictly private PII: name, DOB, gender, photo) ---
+    match /users/{userId}/private/{docId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && docId == 'profile'
+        && userId == request.auth.uid;
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && docId == 'profile'
+        && userId == request.auth.uid
+        && isValidUserProfile(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && docId == 'profile'
+        && userId == request.auth.uid
+        && isValidUserProfile(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'dob', 'gender', 'photo', 'updatedAt']);
+
+      allow delete: if isVerified()
+        && isValidId(userId)
+        && docId == 'profile'
         && userId == request.auth.uid;
     }
   }

@@ -23,9 +23,11 @@ import {
   BoardMember,
   BoardRole,
   BoardSharingConfig,
+  GenderOption,
   HabitItem,
   SCHEMA_LIMITS,
   UserBoardRef,
+  UserProfile,
   WeekCard,
   WeekendExtra,
 } from '../types/habit';
@@ -121,18 +123,27 @@ export async function fetchUserBoardRefs(uid: string): Promise<UserBoardRef[]> {
   }
 }
 
+export function formatProfileBoardTitle(name?: string | null): string {
+  const clean = safeString(name, SCHEMA_LIMITS.OWNER_NAME_MAX);
+  return clean ? `${clean} Habit Card` : 'Habit Card';
+}
+
 export async function createInitialBoard(
   user: User,
-  boardTitle = 'Our Habit Card',
+  boardTitle?: string,
   startDate = getMondayOfWeek(),
   autoProgress = true,
-  penaltyLabel = DEFAULT_PENALTY_LABEL
+  penaltyLabel = DEFAULT_PENALTY_LABEL,
+  ownerAvatar = ''
 ): Promise<{ boardId: string; shareCode: string }> {
   const boardId = generateId('board');
   const shareCode = generateShareCode();
   const ownerName = getDisplayName(user);
-  const title = safeString(boardTitle, SCHEMA_LIMITS.BOARD_TITLE_MAX) || 'Our Habit Card';
+  const title =
+    safeString(boardTitle, SCHEMA_LIMITS.BOARD_TITLE_MAX) ||
+    formatProfileBoardTitle(ownerName);
   const cleanPenalty = safeString(penaltyLabel, SCHEMA_LIMITS.PENALTY_LABEL_MAX) || DEFAULT_PENALTY_LABEL;
+  const cleanAvatar = (ownerAvatar || '').slice(0, SCHEMA_LIMITS.PHOTO_MAX);
 
   const boardRef = doc(db, 'boards', boardId);
   const sharingRef = doc(db, 'boards', boardId, 'private', 'sharing');
@@ -156,6 +167,7 @@ export async function createInitialBoard(
     title,
     ownerId: user.uid,
     ownerName,
+    ...(cleanAvatar ? { ownerAvatar: cleanAvatar } : {}),
     defaultStartDate: startDate,
     penaltyLabel: cleanPenalty,
     autoProgress,
@@ -560,6 +572,72 @@ export async function removeOwnBoardRef(uid: string, boardId: string): Promise<v
     await deleteDoc(doc(db, path));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
+  const path = `users/${uid}/private/profile`;
+  try {
+    const snap = await getDoc(doc(db, path));
+    return snap.exists() ? (snap.data() as UserProfile) : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveUserProfile(
+  uid: string,
+  profile: {
+    name: string;
+    dob: string;
+    gender: GenderOption;
+    photo: string;
+  },
+  ownedBoardIds: string[]
+): Promise<UserProfile> {
+  const cleanName = safeString(profile.name, SCHEMA_LIMITS.OWNER_NAME_MAX);
+  const cleanDob = SCHEMA_LIMITS.DATE_REGEX.test(profile.dob) ? profile.dob : '';
+  const cleanPhoto = (profile.photo || '').slice(0, SCHEMA_LIMITS.PHOTO_MAX);
+  const path = `users/${uid}/private/profile`;
+  const pipedTitle = formatProfileBoardTitle(cleanName);
+
+  const payload = {
+    name: cleanName,
+    dob: cleanDob,
+    gender: profile.gender,
+    photo: cleanPhoto,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const existing = await getDoc(doc(db, path));
+    if (existing.exists()) {
+      await updateDoc(doc(db, path), payload);
+    } else {
+      await setDoc(doc(db, path), payload);
+    }
+
+    // Sync profile name, avatar, and "{Name} Habit Card" title to boards owned by this user
+    for (const boardId of ownedBoardIds) {
+      await updateDoc(doc(db, 'boards', boardId), {
+        title: pipedTitle,
+        ownerName: cleanName,
+        ownerAvatar: cleanPhoto,
+        updatedAt: serverTimestamp(),
+      });
+      await updateDoc(doc(db, 'users', uid, 'boardRefs', boardId), {
+        title: pipedTitle,
+      });
+    }
+
+    return {
+      name: cleanName,
+      dob: cleanDob,
+      gender: profile.gender,
+      photo: cleanPhoto,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 

@@ -24,6 +24,10 @@
           "type": "string",
           "maxLength": 60
         },
+        "ownerAvatar": {
+          "type": "string",
+          "maxLength": 32000
+        },
         "defaultStartDate": {
           "type": "string",
           "maxLength": 10,
@@ -220,12 +224,41 @@
         "updatedAt",
         "updatedBy"
       ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private personal profile fields stored exclusively under the owning user.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "dob": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["male", "female", "non-binary", "prefer-not-to-say", ""]
+        },
+        "photo": {
+          "type": "string",
+          "maxLength": 32000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "dob", "gender", "photo", "updatedAt"]
     }
   },
   "firestore": {
     "/boards/{boardId}": {
       "schema": { "$ref": "#/entities/Board" },
-      "description": "Shared habit boards (no PII stored)."
+      "description": "Shared habit boards (no private PII like DOB/gender/email stored)."
     },
     "/boards/{boardId}/private/{docId}": {
       "schema": { "$ref": "#/entities/BoardSharingConfig" },
@@ -242,6 +275,10 @@
     "/users/{userId}/boardRefs/{boardId}": {
       "schema": { "$ref": "#/entities/UserBoardRef" },
       "description": "Per-user list of owned and joined habit boards."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only private profile document storing name, DOB, gender, and compressed photo."
     }
   }
 }
