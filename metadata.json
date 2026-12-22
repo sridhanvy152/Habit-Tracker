@@ -1,0 +1,6 @@
+{
+  "name": "Habit Card — Shared Weekly Tracker",
+  "description": "A printable-style weekly habit card tracker with dates, progressive increasing targets, and live partner sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,247 @@
+{
+  "entities": {
+    "Board": {
+      "title": "Board",
+      "description": "A shared habit card board containing metadata and visual settings, with zero PII.",
+      "type": "object",
+      "properties": {
+        "boardId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "defaultStartDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "penaltyLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "autoProgress": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "boardId",
+        "title",
+        "ownerId",
+        "ownerName",
+        "defaultStartDate",
+        "penaltyLabel",
+        "autoProgress",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BoardSharingConfig": {
+      "title": "BoardSharingConfig",
+      "description": "Owner-only share code configuration stored separately so non-owners cannot read or rotate invite codes.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "defaultRole": {
+          "type": "string",
+          "enum": ["partner", "viewer"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "defaultRole", "updatedAt"]
+    },
+    "BoardMember": {
+      "title": "BoardMember",
+      "description": "Membership record for a board participant (owner, partner editor, or viewer cheerleader).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "partner", "viewer"]
+        },
+        "joinCode": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "joinedAt"]
+    },
+    "UserBoardRef": {
+      "title": "UserBoardRef",
+      "description": "Private index pointing a user to boards they own or joined, without storing PII.",
+      "type": "object",
+      "properties": {
+        "boardId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "partner", "viewer"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["boardId", "title", "role", "ownerId", "joinedAt"]
+    },
+    "WeekCard": {
+      "title": "WeekCard",
+      "description": "A single weekly habit card with calendar dates, habit definitions, progressive targets, daily check map, weekend extras, and partner encouragement note.",
+      "type": "object",
+      "properties": {
+        "weekNumber": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "startDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "habits": {
+          "type": "array"
+        },
+        "checks": {
+          "type": "object"
+        },
+        "extras": {
+          "type": "array"
+        },
+        "extraChecks": {
+          "type": "object"
+        },
+        "reminderLine": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "quote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "partnerNote": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "partnerNoteBy": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 60
+        }
+      },
+      "required": [
+        "weekNumber",
+        "title",
+        "startDate",
+        "habits",
+        "checks",
+        "extras",
+        "extraChecks",
+        "reminderLine",
+        "quote",
+        "partnerNote",
+        "partnerNoteBy",
+        "ownerId",
+        "createdAt",
+        "updatedAt",
+        "updatedBy"
+      ]
+    }
+  },
+  "firestore": {
+    "/boards/{boardId}": {
+      "schema": { "$ref": "#/entities/Board" },
+      "description": "Shared habit boards (no PII stored)."
+    },
+    "/boards/{boardId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/BoardSharingConfig" },
+      "description": "Owner-only invite share code and default partner role."
+    },
+    "/boards/{boardId}/members/{uid}": {
+      "schema": { "$ref": "#/entities/BoardMember" },
+      "description": "Board membership records used as the Master Gate."
+    },
+    "/boards/{boardId}/weeks/{weekId}": {
+      "schema": { "$ref": "#/entities/WeekCard" },
+      "description": "Weekly habit cards with progressive targets and live check map."
+    },
+    "/users/{userId}/boardRefs/{boardId}": {
+      "schema": { "$ref": "#/entities/UserBoardRef" },
+      "description": "Per-user list of owned and joined habit boards."
+    }
+  }
+}

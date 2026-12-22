@@ -1,0 +1,370 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateString(s) {
+      return s is string && s.size() == 10 && s.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function boardPath(boardId) {
+      return /databases/$(database)/documents/boards/$(boardId);
+    }
+
+    function memberPath(boardId, uid) {
+      return /databases/$(database)/documents/boards/$(boardId)/members/$(uid);
+    }
+
+    function sharingPath(boardId) {
+      return /databases/$(database)/documents/boards/$(boardId)/private/sharing;
+    }
+
+    function isBoardMember(boardId) {
+      return exists(memberPath(boardId, request.auth.uid));
+    }
+
+    function isBoardOwner(boardId) {
+      return exists(boardPath(boardId)) && get(boardPath(boardId)).data.ownerId == request.auth.uid;
+    }
+
+    function isBoardOwnerAfter(boardId) {
+      return existsAfter(boardPath(boardId)) && getAfter(boardPath(boardId)).data.ownerId == request.auth.uid;
+    }
+
+    function isBoardEditor(boardId) {
+      return isBoardMember(boardId) && get(memberPath(boardId, request.auth.uid)).data.role in ['owner', 'partner'];
+    }
+
+    // --- Validation Blueprints ---
+    function isValidBoard(data, boardId) {
+      return data.keys().hasAll([
+          'boardId',
+          'title',
+          'ownerId',
+          'ownerName',
+          'defaultStartDate',
+          'penaltyLabel',
+          'autoProgress',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'boardId',
+          'title',
+          'ownerId',
+          'ownerName',
+          'defaultStartDate',
+          'penaltyLabel',
+          'autoProgress',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.boardId == boardId
+        && isValidId(data.boardId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() <= 60
+        && isValidDateString(data.defaultStartDate)
+        && data.penaltyLabel is string && data.penaltyLabel.size() <= 60
+        && data.autoProgress is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharingConfig(data) {
+      return data.keys().hasAll(['code', 'defaultRole', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'defaultRole', 'updatedAt'])
+        && data.code is string && data.code.size() >= 12 && data.code.size() <= 64 && data.code.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.defaultRole is string && data.defaultRole in ['partner', 'viewer']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'joinedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'joinCode', 'joinedAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() <= 60
+        && data.role is string && data.role in ['owner', 'partner', 'viewer']
+        && (!('joinCode' in data) || (data.joinCode is string && data.joinCode.size() <= 64))
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidBoardRef(data, boardId) {
+      return data.keys().hasAll(['boardId', 'title', 'role', 'ownerId', 'joinedAt'])
+        && data.keys().hasOnly(['boardId', 'title', 'role', 'ownerId', 'joinedAt'])
+        && data.boardId == boardId
+        && isValidId(data.boardId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.role is string && data.role in ['owner', 'partner', 'viewer']
+        && isValidId(data.ownerId)
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidWeek(data) {
+      return data.keys().hasAll([
+          'weekNumber',
+          'title',
+          'startDate',
+          'habits',
+          'checks',
+          'extras',
+          'extraChecks',
+          'reminderLine',
+          'quote',
+          'partnerNote',
+          'partnerNoteBy',
+          'ownerId',
+          'createdAt',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'weekNumber',
+          'title',
+          'startDate',
+          'habits',
+          'checks',
+          'extras',
+          'extraChecks',
+          'reminderLine',
+          'quote',
+          'partnerNote',
+          'partnerNoteBy',
+          'ownerId',
+          'createdAt',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.weekNumber is int && data.weekNumber >= 1 && data.weekNumber <= 520
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 40
+        && isValidDateString(data.startDate)
+        && data.habits is list && data.habits.size() <= 30 && (data.habits.size() == 0 || data.habits[0] is map)
+        && data.checks is map && data.checks.size() <= 250
+        && data.extras is list && data.extras.size() <= 10 && (data.extras.size() == 0 || data.extras[0] is map)
+        && data.extraChecks is map && data.extraChecks.size() <= 10
+        && data.reminderLine is string && data.reminderLine.size() <= 240
+        && data.quote is string && data.quote.size() <= 240
+        && data.partnerNote is string && data.partnerNote.size() <= 280
+        && data.partnerNoteBy is string && data.partnerNoteBy.size() <= 60
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy.size() <= 60;
+    }
+
+    // --- /boards/{boardId} ---
+    match /boards/{boardId} {
+      allow get: if isSignedIn() && isValidId(boardId) && isBoardMember(boardId);
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(boardId)
+        && isValidBoard(incoming(), boardId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(memberPath(boardId, request.auth.uid));
+
+      allow update: if isVerified()
+        && isValidId(boardId)
+        && isValidBoard(incoming(), boardId)
+        && isBoardOwner(boardId)
+        && incoming().boardId == existing().boardId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'defaultStartDate',
+          'penaltyLabel',
+          'autoProgress',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerified()
+        && isValidId(boardId)
+        && isBoardOwner(boardId);
+
+      // Owner-only invite share code config
+      match /private/{docId} {
+        allow get: if isSignedIn()
+          && isValidId(boardId)
+          && docId == 'sharing'
+          && isBoardOwner(boardId);
+        allow list: if false;
+
+        allow create: if isVerified()
+          && isValidId(boardId)
+          && docId == 'sharing'
+          && isValidSharingConfig(incoming())
+          && incoming().updatedAt == request.time
+          && (isBoardOwner(boardId) || isBoardOwnerAfter(boardId));
+
+        allow update: if isVerified()
+          && isValidId(boardId)
+          && docId == 'sharing'
+          && isValidSharingConfig(incoming())
+          && isBoardOwner(boardId)
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'defaultRole', 'updatedAt']);
+
+        allow delete: if isVerified()
+          && isValidId(boardId)
+          && docId == 'sharing'
+          && isBoardOwner(boardId);
+      }
+
+      // Membership Master Gate
+      match /members/{uid} {
+        allow get: if isSignedIn()
+          && isValidId(boardId)
+          && isValidId(uid)
+          && (uid == request.auth.uid || isBoardMember(boardId));
+        allow list: if isSignedIn()
+          && isBoardMember(boardId);
+
+        allow create: if isVerified()
+          && isValidId(boardId)
+          && isValidId(uid)
+          && uid == request.auth.uid
+          && isValidMember(incoming(), uid)
+          && incoming().joinedAt == request.time
+          && (
+            (isBoardOwnerAfter(boardId) && incoming().role == 'owner')
+            || (
+              exists(sharingPath(boardId))
+              && 'joinCode' in incoming()
+              && incoming().joinCode == get(sharingPath(boardId)).data.code
+              && incoming().role == get(sharingPath(boardId)).data.defaultRole
+              && incoming().role in ['partner', 'viewer']
+            )
+          );
+
+        allow update: if isVerified()
+          && isValidId(boardId)
+          && isValidId(uid)
+          && isValidMember(incoming(), uid)
+          && isBoardOwner(boardId)
+          && incoming().uid == existing().uid
+          && incoming().joinedAt == existing().joinedAt
+          && existing().role != 'owner'
+          && incoming().role in ['partner', 'viewer']
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role']);
+
+        allow delete: if isVerified()
+          && isValidId(boardId)
+          && isValidId(uid)
+          && (
+            (isBoardOwner(boardId) && existing().role != 'owner')
+            || (uid == request.auth.uid && existing().role != 'owner')
+          );
+      }
+
+      // Weekly Habit Cards
+      match /weeks/{weekId} {
+        allow get: if isSignedIn()
+          && isValidId(boardId)
+          && isValidId(weekId)
+          && isBoardMember(boardId);
+        allow list: if isSignedIn()
+          && isBoardMember(boardId);
+
+        allow create: if isVerified()
+          && isValidId(boardId)
+          && isValidId(weekId)
+          && isValidWeek(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            (isBoardEditor(boardId) && incoming().ownerId == get(boardPath(boardId)).data.ownerId)
+            || (isBoardOwnerAfter(boardId) && incoming().ownerId == request.auth.uid)
+          );
+
+        allow update: if isVerified()
+          && isValidId(boardId)
+          && isValidId(weekId)
+          && isValidWeek(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Toggle daily habit checks or weekend extras
+            (isBoardEditor(boardId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['checks', 'extraChecks', 'updatedAt', 'updatedBy']))
+            ||
+            // Action 2: Edit habits, dates, reminders, quote, or week title
+            (isBoardEditor(boardId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'weekNumber', 'startDate', 'habits', 'extras', 'reminderLine', 'quote', 'updatedAt', 'updatedBy']))
+            ||
+            // Action 3: Leave encouragement / partner note (editors & viewers)
+            (isBoardMember(boardId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['partnerNote', 'partnerNoteBy', 'updatedAt', 'updatedBy']))
+          );
+
+        allow delete: if isVerified()
+          && isValidId(boardId)
+          && isValidId(weekId)
+          && isBoardOwner(boardId);
+      }
+    }
+
+    // --- /users/{userId}/boardRefs/{boardId} ---
+    match /users/{userId}/boardRefs/{boardId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && isValidId(boardId)
+        && userId == request.auth.uid;
+      allow list: if isSignedIn()
+        && userId == request.auth.uid;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidId(boardId)
+        && userId == request.auth.uid
+        && isValidBoardRef(incoming(), boardId)
+        && incoming().joinedAt == request.time
+        && existsAfter(memberPath(boardId, request.auth.uid));
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidId(boardId)
+        && userId == request.auth.uid
+        && isValidBoardRef(incoming(), boardId)
+        && incoming().boardId == existing().boardId
+        && incoming().ownerId == existing().ownerId
+        && incoming().joinedAt == existing().joinedAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'role']);
+
+      allow delete: if isVerified()
+        && isValidId(userId)
+        && isValidId(boardId)
+        && userId == request.auth.uid;
+    }
+  }
+}
