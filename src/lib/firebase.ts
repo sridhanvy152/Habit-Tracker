@@ -82,6 +82,33 @@ export function getFriendlyErrorMessage(error: unknown): string {
   if (raw.includes('Quota exceeded')) {
     return 'Daily free database quota reached. It resets at midnight Pacific time.';
   }
+  if (raw.includes('auth/operation-not-allowed')) {
+    return 'This sign-in method is not turned on yet in Firebase Console. Enable it under Authentication → Sign-in method (or sign in with Google).';
+  }
+  if (raw.includes('auth/invalid-phone-number')) {
+    return 'Please enter a valid mobile number with country code (for example +919876543210).';
+  }
+  if (raw.includes('auth/invalid-verification-code')) {
+    return 'That 6-digit OTP code does not match. Please double-check and try again.';
+  }
+  if (raw.includes('auth/code-expired')) {
+    return 'That OTP expired. Tap Resend OTP to get a fresh code.';
+  }
+  if (raw.includes('auth/too-many-requests')) {
+    return 'Too many attempts right now. Please wait a minute and try again.';
+  }
+  if (raw.includes('auth/invalid-credential') || raw.includes('auth/wrong-password')) {
+    return 'Incorrect email or password. Try again or reset your password.';
+  }
+  if (raw.includes('auth/email-already-in-use')) {
+    return 'An account with this email already exists. Switch to Sign in instead.';
+  }
+  if (raw.includes('auth/weak-password')) {
+    return 'Please choose a password with at least 6 characters.';
+  }
+  if (raw.includes('auth/billing-not-enabled') || raw.includes('auth/quota-exceeded')) {
+    return 'SMS OTP quota is not enabled on this Firebase project yet. Use Email & Password or Google, or enable billing in Firebase.';
+  }
   if (raw.includes('permission-denied') || raw.includes('Missing or insufficient permissions')) {
     return 'You do not have permission for this action. Check your share link or role.';
   }

@@ -2,7 +2,10 @@ import React from 'react';
 import { buildInitialWeek1, buildWeekPayloadFromPrevious } from '../data/habitTemplates';
 import { WeekCard } from '../types/habit';
 import { getMondayOfWeek } from '../utils/dates';
+import { AuthPanel } from './AuthPanel';
 import { HabitCardView } from './HabitCardView';
+import { OfflineIndicator } from './OfflineIndicator';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface LandingPreviewProps {
   onSignIn: () => void;
@@ -54,7 +57,7 @@ export const LandingPreview: React.FC<LandingPreviewProps> = ({
   return (
     <div className="min-h-screen bg-[var(--color-desk)] text-[var(--color-ink)]">
       {/* Clean 3-zone header contract */}
-      <header className="max-w-7xl mx-auto px-5 sm:px-8 py-5 flex items-center justify-between gap-8 border-b border-[var(--color-paper-border)]">
+      <header className="max-w-7xl mx-auto px-5 sm:px-8 py-4 flex items-center justify-between gap-8 border-b border-[var(--color-paper-border)]">
         <span className="font-display text-xl font-bold tracking-tight whitespace-nowrap shrink-0">
           Habit Card
         </span>
@@ -66,58 +69,59 @@ export const LandingPreview: React.FC<LandingPreviewProps> = ({
             How It Works
           </a>
         </nav>
-        <button
-          type="button"
-          onClick={onSignIn}
-          disabled={signingIn}
-          className="px-4 py-2 text-sm font-medium bg-[var(--color-olive)] text-[#faf9f5] rounded-md hover:bg-[var(--color-olive-dark)] transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-olive)]"
-        >
-          {signingIn ? 'Signing in…' : 'Sign in with Google'}
-        </button>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <PWAInstallButton />
+          <a
+            href="#signin"
+            className="px-4 py-2 text-sm font-medium bg-[var(--color-olive)] text-[#faf9f5] rounded-md hover:bg-[var(--color-olive-dark)] transition-colors whitespace-nowrap shrink-0"
+          >
+            Sign in
+          </a>
+        </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-5 sm:px-8 py-10 sm:py-12">
-        <section className="max-w-2xl mb-8">
-          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[var(--color-ink)] leading-[1.15] [text-wrap:balance]">
-            {isInviteLink
-              ? 'You were invited to a shared Habit Card'
-              : 'Your weekly habit card, now live and shared'}
-          </h1>
-          <p className="mt-3 text-[15px] text-[var(--color-ink-muted)] leading-relaxed">
-            {isInviteLink
-              ? 'Sign in with Google to join the live board, check off habits in real time, and leave weekly notes together.'
-              : 'Keep the exact simplicity of a printed weekly card with real dates, increasing targets every week, and instant cloud sync with your partner.'}
-          </p>
-
-          <div className="mt-6 flex flex-wrap items-center gap-4">
-            <button
-              type="button"
-              onClick={onSignIn}
-              disabled={signingIn}
-              className="px-5 py-2.5 text-sm font-medium bg-[var(--color-olive)] text-[#faf9f5] rounded-md hover:bg-[var(--color-olive-dark)] transition-colors disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-olive)]"
-            >
-              {signingIn
-                ? 'Connecting…'
-                : isInviteLink
-                ? 'Join shared board with Google'
-                : 'Start your shared card'}
-            </button>
-            <span className="text-xs text-[var(--color-ink-muted)]">
-              Synced live via Firebase · Printable two-up layout
-            </span>
+      <main className="max-w-7xl mx-auto px-5 sm:px-8 py-8 sm:py-12">
+        <section
+          id="signin"
+          className="grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-8 lg:gap-12 items-start mb-10"
+        >
+          <div className="max-w-xl">
+            <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[var(--color-ink)] leading-[1.15] [text-wrap:balance]">
+              {isInviteLink
+                ? 'You were invited to a shared Habit Card'
+                : 'Your weekly habit card, as a live website and phone app'}
+            </h1>
+            <p className="mt-3 text-[15px] text-[var(--color-ink-muted)] leading-relaxed">
+              {isInviteLink
+                ? 'Sign in with your mobile OTP, password, or Google to join the live board and track habits together.'
+                : 'Sign in with mobile OTP, email & password, or Google. Add your own habits, step up counts every week, install it to your home screen, and share one live link with your partner.'}
+            </p>
+            <p className="mt-4 text-xs text-[var(--color-ink-muted)]">
+              Synced live via Firebase · Works offline on phone · Printable two-up layout
+            </p>
+            {error && (
+              <p className="mt-4 text-xs text-[var(--color-ochre)]" role="alert">
+                {error}
+              </p>
+            )}
           </div>
 
-          {error && (
-            <p className="mt-4 text-sm text-[var(--color-ochre)]" role="alert">
-              {error}
-            </p>
-          )}
+          <div className="lg:justify-self-end w-full max-w-md">
+            <AuthPanel
+              onGoogleSignIn={onSignIn}
+              googleLoading={signingIn}
+              isInviteLink={isInviteLink}
+            />
+          </div>
         </section>
 
         {/* Live-styled read-only two-up spread preview */}
         <section id="preview" className="relative">
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 xl:gap-10 items-stretch relative">
-            <div className="hidden xl:block absolute top-0 bottom-0 left-1/2 -translate-x-1/2 border-l border-dashed border-[#c2bdb1] pointer-events-none" aria-hidden="true" />
+            <div
+              className="hidden xl:block absolute top-0 bottom-0 left-1/2 -translate-x-1/2 border-l border-dashed border-[#c2bdb1] pointer-events-none"
+              aria-hidden="true"
+            />
             <HabitCardView
               week={sampleWeek1}
               canEdit={false}
@@ -148,22 +152,23 @@ export const LandingPreview: React.FC<LandingPreviewProps> = ({
           </div>
           <div>
             <h2 className="font-semibold text-[var(--color-ink)] mb-1">
-              02. Progressive targets each week
+              02. Add habits &amp; scale targets weekly
             </h2>
             <p className="text-[var(--color-ink-muted)] leading-relaxed">
-              MCQs, ropes, reading minutes, and dance time step up automatically when you add a new week—and every rule stays editable.
+              Add new habits straight on any card with an optional weekly step-up—MCQs, ropes, reading, and dance grow automatically.
             </p>
           </div>
           <div>
             <h2 className="font-semibold text-[var(--color-ink)] mb-1">
-              03. One live link for your partner
+              03. Website + installable mobile app
             </h2>
             <p className="text-[var(--color-ink-muted)] leading-relaxed">
-              Copy a private share link so your wife can follow progress in real time, tick items together, or leave weekly encouragement notes.
+              Host free on GitHub Pages or open the live link, tap Install app on Android/iOS, and sync daily checks with your wife in real time.
             </p>
           </div>
         </section>
       </main>
+      <OfflineIndicator />
     </div>
   );
 };

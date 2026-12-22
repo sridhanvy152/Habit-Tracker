@@ -20,6 +20,7 @@ interface HabitCardViewProps {
   onEditWeek?: () => void;
   onDeleteWeek?: () => void;
   onSaveNote?: (note: string) => Promise<void>;
+  onQuickAddHabit?: (habit: { title: string; rule: string; goal: number; stepPerWeek?: number }) => Promise<void>;
 }
 
 export const HabitCardView: React.FC<HabitCardViewProps> = ({
@@ -34,6 +35,7 @@ export const HabitCardView: React.FC<HabitCardViewProps> = ({
   onEditWeek,
   onDeleteWeek,
   onSaveNote,
+  onQuickAddHabit,
 }) => {
   const days = getWeekDates(week.startDate);
   const todayIso = getTodayIso();
@@ -42,6 +44,33 @@ export const HabitCardView: React.FC<HabitCardViewProps> = ({
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState(week.partnerNote || '');
   const [savingNote, setSavingNote] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newRule, setNewRule] = useState('');
+  const [newGoal, setNewGoal] = useState(5);
+  const [newStep, setNewStep] = useState(0);
+  const [addingHabit, setAddingHabit] = useState(false);
+
+  const handleQuickAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onQuickAddHabit || !newTitle.trim() || addingHabit) return;
+    setAddingHabit(true);
+    try {
+      await onQuickAddHabit({
+        title: newTitle.trim(),
+        rule: newRule.trim() || '2-min: start small',
+        goal: newGoal,
+        stepPerWeek: newStep,
+      });
+      setNewTitle('');
+      setNewRule('');
+      setNewGoal(5);
+      setNewStep(0);
+      setAddOpen(false);
+    } finally {
+      setAddingHabit(false);
+    }
+  };
 
   const prevTitleById = new Map<string, { title: string; goal: number }>();
   if (previousWeek) {
@@ -283,6 +312,86 @@ export const HabitCardView: React.FC<HabitCardViewProps> = ({
           </tbody>
         </table>
       </div>
+
+      {/* Inline quick Add Habit row */}
+      {!readOnlyPreview && canEdit && onQuickAddHabit && week.habits.length < SCHEMA_LIMITS.HABITS_MAX && (
+        <div className="no-print px-4 sm:px-5 pt-2.5">
+          {addOpen ? (
+            <form
+              onSubmit={handleQuickAdd}
+              className="bg-[var(--color-paper-alt)] border border-[#e5e1d7] rounded-md p-2.5 space-y-2"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_68px] gap-2">
+                <input
+                  type="text"
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value.slice(0, SCHEMA_LIMITS.HABIT_TITLE_MAX))}
+                  placeholder="Habit (e.g. Water 2L or Pushups 20)"
+                  required
+                  autoFocus
+                  className="px-2.5 py-1.5 text-xs bg-white border border-[var(--color-paper-border)] rounded text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-[var(--color-olive)]"
+                />
+                <input
+                  type="text"
+                  value={newRule}
+                  onChange={(e) => setNewRule(e.target.value.slice(0, SCHEMA_LIMITS.HABIT_RULE_MAX))}
+                  placeholder="2-min rule (e.g. 1 glass)"
+                  className="px-2.5 py-1.5 text-xs bg-white border border-[var(--color-paper-border)] rounded text-[var(--color-umber)] focus-visible:outline-2 focus-visible:outline-[var(--color-olive)]"
+                />
+                <select
+                  value={newGoal}
+                  onChange={(e) => setNewGoal(Number(e.target.value))}
+                  aria-label="Weekly goal"
+                  className="px-2 py-1.5 text-xs font-mono bg-white border border-[var(--color-paper-border)] rounded text-[var(--color-ink)]"
+                >
+                  {[1, 2, 3, 4, 5, 6, 7].map((g) => (
+                    <option key={g} value={g}>
+                      /{g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--color-ink-muted)]">
+                  <span>Increase per week:</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={newStep}
+                    onChange={(e) => setNewStep(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-14 px-1.5 py-0.5 text-[11px] font-mono bg-white border border-[var(--color-paper-border)] rounded text-[var(--color-ink)]"
+                  />
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAddOpen(false)}
+                    className="px-2.5 py-1 text-xs text-[var(--color-ink-muted)] hover:text-[var(--color-ink)]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={addingHabit || !newTitle.trim()}
+                    className="px-3 py-1 text-xs font-medium bg-[var(--color-olive)] text-[#faf9f5] rounded hover:bg-[var(--color-olive-dark)] disabled:opacity-60"
+                  >
+                    {addingHabit ? 'Adding…' : 'Save habit'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              className="text-[11px] font-medium text-[var(--color-olive)] hover:underline underline-offset-2"
+            >
+              + Add habit to {week.title}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Bottom Weekend Extras, Reminder, Note & Quote */}
       <div className="px-4 sm:px-5 pt-3 pb-4 mt-auto space-y-2.5">

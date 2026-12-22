@@ -1,4 +1,10 @@
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import {
+  onAuthStateChanged,
+  sendEmailVerification,
+  signInWithPopup,
+  signOut,
+  User,
+} from 'firebase/auth';
 import {
   collection,
   doc,
@@ -19,7 +25,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HabitCardView } from './components/HabitCardView';
 import { LandingPreview } from './components/LandingPreview';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { ProgressOverview } from './components/ProgressOverview';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { ShareModal } from './components/ShareModal';
 import { WeekEditorModal } from './components/WeekEditorModal';
 import {
@@ -32,6 +40,7 @@ import {
   testConnection,
 } from './lib/firebase';
 import {
+  addHabitToWeekCard,
   addNextWeekCard,
   createInitialBoard,
   deleteWeekCard,
@@ -103,8 +112,12 @@ function HabitTrackerApp() {
   const [newBoardStart, setNewBoardStart] = useState(getMondayOfWeek());
   const [newBoardAutoProgress, setNewBoardAutoProgress] = useState(true);
   const [creatingBoard, setCreatingBoard] = useState(false);
+  const [checkingVerify, setCheckingVerify] = useState(false);
 
   const handledInviteRef = useRef(false);
+
+  // Phone-OTP users are verified via phone_number; Email/Google users via email_verified
+  const isAccountVerified = Boolean(user && (user.emailVerified || user.phoneNumber));
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -129,7 +142,7 @@ function HabitTrackerApp() {
 
   // Load user's board refs & handle invite link joining
   useEffect(() => {
-    if (!authReady || !user) {
+    if (!authReady || !user || !isAccountVerified) {
       setBoardRefs([]);
       setBoard(null);
       setMembers([]);
@@ -193,12 +206,12 @@ function HabitTrackerApp() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, user, initialUrl.invite, showToast]);
+  }, [authReady, user, isAccountVerified, initialUrl.invite, showToast]);
 
   // Real-time listeners for active board, members, and weeks
   const uid = user?.uid;
   useEffect(() => {
-    if (!authReady || !uid || !activeBoardId) {
+    if (!authReady || !uid || !isAccountVerified || !activeBoardId) {
       setBoard(null);
       setMembers([]);
       setWeeks([]);
@@ -268,7 +281,7 @@ function HabitTrackerApp() {
       unsubMembers();
       unsubWeeks();
     };
-  }, [authReady, uid, activeBoardId]);
+  }, [authReady, uid, isAccountVerified, activeBoardId]);
 
   // Keep focused week & spread index valid when weeks update
   useEffect(() => {
@@ -423,6 +436,46 @@ function HabitTrackerApp() {
     }
   };
 
+  const handleQuickAddHabit = async (
+    week: WeekCard,
+    newHabit: { title: string; rule: string; goal: number; stepPerWeek?: number }
+  ) => {
+    if (!board || !canEdit) return;
+    try {
+      await addHabitToWeekCard(board.boardId, week, newHabit, actorName);
+      showToast(`Added "${newHabit.title}" to ${week.title}.`);
+    } catch (err) {
+      setBannerError(getFriendlyErrorMessage(err));
+      throw err;
+    }
+  };
+
+  const handleRefreshVerification = async () => {
+    if (!auth.currentUser) return;
+    setCheckingVerify(true);
+    try {
+      await auth.currentUser.reload();
+      if (auth.currentUser.emailVerified) {
+        setUser({ ...auth.currentUser } as User);
+        window.location.reload();
+      } else {
+        setBannerError('Email is not verified yet. Open the verification email we sent and click the link.');
+      }
+    } finally {
+      setCheckingVerify(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!auth.currentUser) return;
+    try {
+      await sendEmailVerification(auth.currentUser);
+      showToast('Verification email sent.');
+    } catch (err) {
+      setBannerError(getFriendlyErrorMessage(err));
+    }
+  };
+
   // Auth loading state
   if (!authReady) {
     return (
@@ -441,6 +494,50 @@ function HabitTrackerApp() {
         isInviteLink={Boolean(initialUrl.invite)}
         error={bannerError}
       />
+    );
+  }
+
+  // Email verification gate for newly created Email/Password accounts
+  if (!isAccountVerified) {
+    return (
+      <div className="min-h-screen bg-[var(--color-desk)] flex items-center justify-center p-5">
+        <div className="max-w-md w-full bg-[var(--color-paper)] border border-[var(--color-paper-border)] border-t-[5px] border-t-[var(--color-olive)] rounded-lg p-6 space-y-4">
+          <h1 className="font-display text-2xl font-bold text-[var(--color-ink)]">
+            Verify your email
+          </h1>
+          <p className="text-sm text-[var(--color-ink-muted)] leading-relaxed">
+            We sent a verification link to <strong className="text-[var(--color-ink)]">{user.email}</strong>. Click it once to unlock live cloud sync with your partner.
+          </p>
+          {bannerError && (
+            <p className="text-xs text-[var(--color-ochre)]">{bannerError}</p>
+          )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => void handleRefreshVerification()}
+              disabled={checkingVerify}
+              className="px-4 py-2 text-sm font-medium bg-[var(--color-olive)] text-[#faf9f5] rounded-md hover:bg-[var(--color-olive-dark)] disabled:opacity-60"
+            >
+              {checkingVerify ? 'Checking…' : "I've verified — continue"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleResendVerification()}
+              className="px-3 py-2 text-xs font-medium text-[var(--color-olive)] border border-[var(--color-paper-border)] rounded-md hover:border-[var(--color-olive)]"
+            >
+              Resend email
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleSignOut()}
+            className="text-xs text-[var(--color-ink-muted)] hover:text-[var(--color-ink)] underline underline-offset-2"
+          >
+            Use a different sign-in method
+          </button>
+        </div>
+        <OfflineIndicator />
+      </div>
     );
   }
 
@@ -653,6 +750,7 @@ function HabitTrackerApp() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <PWAInstallButton />
             {view === 'spread' && weeks.length > 2 && (
               <div className="inline-flex items-center border border-[var(--color-paper-border)] bg-[var(--color-paper)] rounded-md overflow-hidden">
                 <button
@@ -743,6 +841,7 @@ function HabitTrackerApp() {
                   onEditWeek={() => setEditingWeek(week)}
                   onDeleteWeek={() => void handleDeleteWeek(week)}
                   onSaveNote={(note) => handleSaveNote(week.id, note)}
+                  onQuickAddHabit={(h) => handleQuickAddHabit(week, h)}
                 />
               );
             })}
@@ -781,6 +880,7 @@ function HabitTrackerApp() {
                 onEditWeek={() => setEditingWeek(focusedWeek)}
                 onDeleteWeek={() => void handleDeleteWeek(focusedWeek)}
                 onSaveNote={(note) => handleSaveNote(focusedWeek.id, note)}
+                onQuickAddHabit={(h) => handleQuickAddHabit(focusedWeek, h)}
               />
             )}
           </section>
@@ -838,6 +938,8 @@ function HabitTrackerApp() {
           {toast}
         </div>
       )}
+
+      <OfflineIndicator />
     </div>
   );
 }

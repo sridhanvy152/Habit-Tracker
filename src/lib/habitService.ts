@@ -411,6 +411,60 @@ export async function updateWeekCardStructure(
   }
 }
 
+export async function addHabitToWeekCard(
+  boardId: string,
+  week: WeekCard,
+  newHabit: { title: string; rule: string; goal: number; stepPerWeek?: number },
+  actorName: string
+): Promise<void> {
+  if (week.habits.length >= SCHEMA_LIMITS.HABITS_MAX) {
+    throw new Error(`Maximum of ${SCHEMA_LIMITS.HABITS_MAX} habits per weekly card.`);
+  }
+  const cleanTitle = safeString(newHabit.title, SCHEMA_LIMITS.HABIT_TITLE_MAX);
+  if (!cleanTitle) throw new Error('Please enter a habit name.');
+
+  const id = `h-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+  const item: HabitItem = {
+    id,
+    title: cleanTitle,
+    rule: safeString(newHabit.rule, SCHEMA_LIMITS.HABIT_RULE_MAX) || '2-min: start small',
+    goal: Math.max(1, Math.min(7, Math.round(newHabit.goal || 5))),
+  };
+  const step = Number(newHabit.stepPerWeek) || 0;
+  if (step > 0) {
+    const match = cleanTitle.match(/(\d+(?:\.\d+)?)/);
+    if (match) {
+      const startVal = Number(match[1]);
+      item.progression = {
+        template: cleanTitle.replace(match[1], '{n}'),
+        value: startVal,
+        step,
+        everyWeeks: 1,
+      };
+    } else {
+      item.progression = {
+        template: cleanTitle,
+        value: 1,
+        step: 0,
+        everyWeeks: 2,
+        goalEveryWeeks: 2,
+        goalMax: 7,
+      };
+    }
+  }
+
+  const path = `boards/${boardId}/weeks/${week.id}`;
+  try {
+    await updateDoc(doc(db, path), {
+      habits: sanitizeHabits([...week.habits, item]),
+      updatedBy: safeString(actorName, SCHEMA_LIMITS.OWNER_NAME_MAX),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteWeekCard(boardId: string, weekId: string): Promise<void> {
   const path = `boards/${boardId}/weeks/${weekId}`;
   try {
